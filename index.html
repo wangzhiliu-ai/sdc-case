@@ -1,0 +1,639 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>图片浏览器</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, sans-serif;
+            background: #000;
+            overflow: hidden;
+            height: 100vh;
+            width: 100vw;
+        }
+
+        /* 上传界面 */
+        #upload-screen {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 1000;
+            transition: opacity 0.5s ease;
+        }
+
+        #upload-screen.hidden {
+            opacity: 0;
+            pointer-events: none;
+        }
+
+        .upload-content {
+            text-align: center;
+            color: #fff;
+            padding: 40px;
+        }
+
+        .upload-content h1 {
+            font-size: 2rem;
+            margin-bottom: 20px;
+            font-weight: 300;
+        }
+
+        .upload-content p {
+            color: #888;
+            margin-bottom: 30px;
+            font-size: 0.9rem;
+        }
+
+        .upload-btn {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: #fff;
+            border: none;
+            padding: 15px 40px;
+            font-size: 1rem;
+            border-radius: 30px;
+            cursor: pointer;
+            transition: transform 0.2s ease, box-shadow 0.2s ease;
+            margin: 10px;
+        }
+
+        .upload-btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 30px rgba(102, 126, 234, 0.4);
+        }
+
+        .upload-btn:active {
+            transform: translateY(0);
+        }
+
+        #file-input, #folder-input {
+            display: none;
+        }
+
+        .loading-info {
+            margin-top: 20px;
+            color: #888;
+            font-size: 0.85rem;
+        }
+
+        .progress-bar {
+            width: 200px;
+            height: 4px;
+            background: rgba(255,255,255,0.1);
+            border-radius: 2px;
+            margin-top: 10px;
+            overflow: hidden;
+        }
+
+        .progress-fill {
+            height: 100%;
+            background: linear-gradient(90deg, #667eea, #764ba2);
+            width: 0%;
+            transition: width 0.3s ease;
+        }
+
+        /* 网格容器 */
+        #grid-container {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            overflow-y: auto;
+            overflow-x: hidden;
+            -webkit-overflow-scrolling: touch;
+            padding: 10px;
+            opacity: 0;
+            transition: opacity 0.3s ease;
+        }
+
+        #grid-container.visible {
+            opacity: 1;
+        }
+
+        #grid-wrapper {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(80px, 1fr));
+            gap: 2px;
+            width: 100%;
+        }
+
+        @media (min-width: 400px) {
+            #grid-wrapper {
+                grid-template-columns: repeat(auto-fill, minmax(90px, 1fr));
+            }
+        }
+
+        @media (min-width: 600px) {
+            #grid-wrapper {
+                grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
+            }
+        }
+
+        @media (min-width: 900px) {
+            #grid-wrapper {
+                grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+            }
+        }
+
+        .grid-item {
+            position: relative;
+            aspect-ratio: 1;
+            overflow: hidden;
+            border-radius: 4px;
+            cursor: pointer;
+            transition: transform 0.15s ease;
+            background: #1a1a1a;
+        }
+
+        .grid-item:hover {
+            transform: scale(1.05);
+            z-index: 10;
+        }
+
+        .grid-item img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            display: block;
+            opacity: 0;
+            transition: opacity 0.3s ease;
+        }
+
+        .grid-item img.loaded {
+            opacity: 1;
+        }
+
+        /* 放大视图 */
+        #lightbox {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.95);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            z-index: 2000;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.3s ease;
+        }
+
+        #lightbox.active {
+            opacity: 1;
+            pointer-events: auto;
+        }
+
+        #lightbox-image-container {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            transform-origin: center center;
+            transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+
+        #lightbox-image {
+            max-width: 90%;
+            max-height: 90%;
+            object-fit: contain;
+            user-select: none;
+            -webkit-user-drag: none;
+        }
+
+        /* 导航按钮 */
+        .nav-btn {
+            position: absolute;
+            top: 50%;
+            transform: translateY(-50%);
+            background: rgba(255, 255, 255, 0.1);
+            border: none;
+            color: #fff;
+            font-size: 2rem;
+            padding: 20px 15px;
+            cursor: pointer;
+            border-radius: 50%;
+            transition: background 0.2s ease;
+            z-index: 2001;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        .nav-btn:hover {
+            background: rgba(255, 255, 255, 0.2);
+        }
+
+        .nav-btn.prev {
+            left: 20px;
+        }
+
+        .nav-btn.next {
+            right: 20px;
+        }
+
+        .close-btn {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            background: rgba(255, 255, 255, 0.1);
+            border: none;
+            color: #fff;
+            font-size: 1.5rem;
+            width: 44px;
+            height: 44px;
+            border-radius: 50%;
+            cursor: pointer;
+            transition: background 0.2s ease;
+            z-index: 2001;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        .close-btn:hover {
+            background: rgba(255, 255, 255, 0.2);
+        }
+
+        /* 图片计数 */
+        .image-counter {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            color: #fff;
+            font-size: 0.9rem;
+            background: rgba(0, 0, 0, 0.5);
+            padding: 8px 16px;
+            border-radius: 20px;
+            z-index: 2001;
+        }
+
+        /* 占位符 */
+        .placeholder {
+            background: linear-gradient(90deg, #1a1a1a 25%, #2a2a2a 50%, #1a1a1a 75%);
+            background-size: 200% 100%;
+            animation: shimmer 1.5s infinite;
+        }
+
+        @keyframes shimmer {
+            0% { background-position: 200% 0; }
+            100% { background-position: -200% 0; }
+        }
+
+        /* 隐藏滚动条但保留功能 */
+        #grid-container::-webkit-scrollbar {
+            width: 6px;
+        }
+
+        #grid-container::-webkit-scrollbar-track {
+            background: transparent;
+        }
+
+        #grid-container::-webkit-scrollbar-thumb {
+            background: rgba(255, 255, 255, 0.2);
+            border-radius: 3px;
+        }
+
+        #grid-container::-webkit-scrollbar-thumb:hover {
+            background: rgba(255, 255, 255, 0.3);
+        }
+    </style>
+</head>
+<body>
+    <!-- 上传界面 -->
+    <div id="upload-screen">
+        <div class="upload-content">
+            <h1>📸 图片浏览器</h1>
+            <p>支持批量导入本地图片，流畅浏览数千张图片</p>
+            <button class="upload-btn" onclick="document.getElementById('file-input').click()">
+                选择图片文件
+            </button>
+            <button class="upload-btn" onclick="document.getElementById('folder-input').click()">
+                选择文件夹
+            </button>
+            <input type="file" id="file-input" multiple accept="image/*" onchange="handleFiles(this.files)">
+            <input type="file" id="folder-input" webkitdirectory directory multiple onchange="handleFiles(this.files)">
+            <div class="loading-info" id="loading-info" style="display: none;">
+                <div>正在加载：<span id="loaded-count">0</span> / <span id="total-count">0</span></div>
+                <div class="progress-bar">
+                    <div class="progress-fill" id="progress-fill"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 网格容器 -->
+    <div id="grid-container">
+        <div id="grid-wrapper"></div>
+    </div>
+
+    <!-- 放大视图 -->
+    <div id="lightbox">
+        <button class="nav-btn prev" onclick="navigateImage(-1)">❮</button>
+        <button class="nav-btn next" onclick="navigateImage(1)">❯</button>
+        <button class="close-btn" onclick="closeLightbox()">✕</button>
+        <div id="lightbox-image-container">
+            <img id="lightbox-image" src="" alt="">
+        </div>
+        <div class="image-counter" id="image-counter"></div>
+    </div>
+
+    <script>
+        // 全局状态
+        let images = [];
+        let currentIndex = 0;
+        let isLightboxOpen = false;
+        let observer = null;
+        let lightboxImageRect = null;
+
+        // 支持的图片格式
+        const IMAGE_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.gif', '.webp', '.bmp', '.svg', '.heic', '.heif'];
+
+        // 处理文件上传
+        async function handleFiles(fileList) {
+            const files = Array.from(fileList).filter(file => {
+                const ext = '.' + file.name.split('.').pop().toLowerCase();
+                return IMAGE_EXTENSIONS.includes(ext) || file.type.startsWith('image/');
+            });
+
+            if (files.length === 0) {
+                alert('未找到有效的图片文件');
+                return;
+            }
+
+            images = files.map((file, index) => ({
+                id: index,
+                file: file,
+                url: URL.createObjectURL(file),
+                name: file.name
+            }));
+
+            document.getElementById('total-count').textContent = images.length;
+            document.getElementById('loading-info').style.display = 'block';
+
+            // 分批加载避免阻塞
+            await renderGrid();
+            
+            // 隐藏上传界面
+            setTimeout(() => {
+                document.getElementById('upload-screen').classList.add('hidden');
+                document.getElementById('grid-container').classList.add('visible');
+            }, 500);
+        }
+
+        // 渲染网格（虚拟滚动优化）
+        async function renderGrid() {
+            const gridWrapper = document.getElementById('grid-wrapper');
+            gridWrapper.innerHTML = '';
+
+            // 创建所有网格项（使用懒加载）
+            const fragment = document.createDocumentFragment();
+            
+            for (let i = 0; i < images.length; i++) {
+                const item = createGridItem(i);
+                fragment.appendChild(item);
+                
+                // 每 100 个图片更新一次进度，避免阻塞
+                if (i % 100 === 0 && i > 0) {
+                    updateProgress(i);
+                    await new Promise(resolve => setTimeout(resolve, 0));
+                }
+            }
+
+            gridWrapper.appendChild(fragment);
+            updateProgress(images.length);
+
+            // 设置懒加载观察器
+            setupLazyLoading();
+        }
+
+        function createGridItem(index) {
+            const item = document.createElement('div');
+            item.className = 'grid-item placeholder';
+            item.dataset.index = index;
+            item.onclick = () => openLightbox(index);
+
+            const img = document.createElement('img');
+            img.loading = 'lazy';
+            img.alt = images[index].name;
+            
+            item.appendChild(img);
+            return item;
+        }
+
+        function updateProgress(loaded) {
+            document.getElementById('loaded-count').textContent = loaded;
+            const percent = (loaded / images.length) * 100;
+            document.getElementById('progress-fill').style.width = percent + '%';
+        }
+
+        // 懒加载实现
+        function setupLazyLoading() {
+            if (observer) {
+                observer.disconnect();
+            }
+
+            observer = new IntersectionObserver((entries) => {
+                entries.forEach(entry => {
+                    if (entry.isIntersecting) {
+                        const item = entry.target;
+                        const index = parseInt(item.dataset.index);
+                        const img = item.querySelector('img');
+                        
+                        if (img && !img.src) {
+                            img.src = images[index].url;
+                            img.onload = () => {
+                                img.classList.add('loaded');
+                                item.classList.remove('placeholder');
+                            };
+                        }
+                        
+                        observer.unobserve(item);
+                    }
+                });
+            }, {
+                root: document.getElementById('grid-container'),
+                rootMargin: '200px',
+                threshold: 0.01
+            });
+
+            document.querySelectorAll('.grid-item').forEach(item => {
+                observer.observe(item);
+            });
+        }
+
+        // 打开放大视图
+        function openLightbox(index) {
+            if (index < 0 || index >= images.length) return;
+            
+            currentIndex = index;
+            isLightboxOpen = true;
+            
+            const gridItem = document.querySelector(`.grid-item[data-index="${index}"]`);
+            if (gridItem) {
+                lightboxImageRect = gridItem.getBoundingClientRect();
+            }
+
+            const lightbox = document.getElementById('lightbox');
+            const lightboxImage = document.getElementById('lightbox-image');
+            const container = document.getElementById('lightbox-image-container');
+
+            // 加载图片
+            lightboxImage.src = images[index].url;
+            lightboxImage.onload = () => {
+                updateCounter();
+            };
+
+            // 显示 lightbox
+            lightbox.classList.add('active');
+            
+            // 预加载相邻图片
+            preloadAdjacentImages(index);
+        }
+
+        // 关闭放大视图
+        function closeLightbox() {
+            isLightboxOpen = false;
+            const lightbox = document.getElementById('lightbox');
+            lightbox.classList.remove('active');
+            
+            // 滚动到对应位置
+            setTimeout(() => {
+                scrollToImage(currentIndex);
+            }, 300);
+        }
+
+        // 滚动到指定图片
+        function scrollToImage(index) {
+            const gridItem = document.querySelector(`.grid-item[data-index="${index}"]`);
+            if (gridItem) {
+                const container = document.getElementById('grid-container');
+                const itemRect = gridItem.getBoundingClientRect();
+                const containerRect = container.getBoundingClientRect();
+                
+                // 将图片滚动到可视区域中间
+                const scrollPosition = container.scrollTop + itemRect.top - containerRect.top - containerRect.height / 2 + itemRect.height / 2;
+                
+                container.scrollTo({
+                    top: scrollPosition,
+                    behavior: 'smooth'
+                });
+            }
+        }
+
+        // 切换图片
+        function navigateImage(direction) {
+            const newIndex = currentIndex + direction;
+            if (newIndex >= 0 && newIndex < images.length) {
+                currentIndex = newIndex;
+                
+                const lightboxImage = document.getElementById('lightbox-image');
+                const container = document.getElementById('lightbox-image-container');
+                
+                // 添加过渡动画
+                container.style.transform = 'scale(0.9)';
+                container.style.opacity = '0.5';
+                
+                setTimeout(() => {
+                    lightboxImage.src = images[currentIndex].url;
+                    lightboxImage.onload = () => {
+                        container.style.transform = 'scale(1)';
+                        container.style.opacity = '1';
+                        updateCounter();
+                        preloadAdjacentImages(currentIndex);
+                    };
+                }, 150);
+            }
+        }
+
+        // 更新计数器
+        function updateCounter() {
+            document.getElementById('image-counter').textContent = 
+                `${currentIndex + 1} / ${images.length}`;
+        }
+
+        // 预加载相邻图片
+        function preloadAdjacentImages(index) {
+            const preloadOffsets = [-2, -1, 1, 2];
+            preloadOffsets.forEach(offset => {
+                const preloadIndex = index + offset;
+                if (preloadIndex >= 0 && preloadIndex < images.length) {
+                    const img = new Image();
+                    img.src = images[preloadIndex].url;
+                }
+            });
+        }
+
+        // 触摸滑动支持
+        let touchStartX = 0;
+        let touchEndX = 0;
+
+        document.getElementById('lightbox').addEventListener('touchstart', (e) => {
+            touchStartX = e.changedTouches[0].screenX;
+        }, { passive: true });
+
+        document.getElementById('lightbox').addEventListener('touchend', (e) => {
+            touchEndX = e.changedTouches[0].screenX;
+            handleSwipe();
+        }, { passive: true });
+
+        function handleSwipe() {
+            const swipeThreshold = 50;
+            const diff = touchStartX - touchEndX;
+            
+            if (Math.abs(diff) > swipeThreshold) {
+                if (diff > 0) {
+                    navigateImage(1); // 向左滑动，下一张
+                } else {
+                    navigateImage(-1); // 向右滑动，上一张
+                }
+            }
+        }
+
+        // 键盘支持
+        document.addEventListener('keydown', (e) => {
+            if (!isLightboxOpen) return;
+            
+            switch(e.key) {
+                case 'ArrowLeft':
+                    navigateImage(-1);
+                    break;
+                case 'ArrowRight':
+                    navigateImage(1);
+                    break;
+                case 'Escape':
+                    closeLightbox();
+                    break;
+            }
+        });
+
+        // 点击图片本身也可以关闭
+        document.getElementById('lightbox-image-container').addEventListener('click', (e) => {
+            if (e.target === document.getElementById('lightbox-image')) {
+                closeLightbox();
+            }
+        });
+
+        // 防止默认触摸行为
+        document.addEventListener('touchmove', (e) => {
+            if (isLightboxOpen) {
+                e.preventDefault();
+            }
+        }, { passive: false });
+    </script>
+</body>
+</html>
